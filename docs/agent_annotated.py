@@ -20,7 +20,7 @@ from openai import APIError, AuthenticationError
 
 # 从 agent 文件夹下的 config.py 拿三个东西（轮数上限、模型名、建客户端的函数）
 # 注：这里用 agent.xxx 而不是 .xxx，是为了让你能直接在根目录运行 python agent_annotated.py
-from agent.config import MAX_STEPS, MODEL, create_client
+from agent.config import MAX_STEPS, MODEL, SYSTEM_PROMPT, create_client
 
 # 从 agent/tools.py 拿"给模型看的工具说明书"和"执行工具的函数"
 from agent.tools import TOOLS, execute_tool
@@ -42,8 +42,12 @@ def run_agent(question: str, client=None) -> None:
     client = client or create_client()
     # 创建一个记账员实例（每跑一次对话，账本都是新的，不会和上次串账）
     tracker = UsageTracker()
-    # 一个列表，里面装"消息"。第一条是用户的问题，这就是模型看到的全部工作记忆
-    messages = [{"role": "user", "content": question}]
+    # 一个列表，里面装"消息"。第一条是 system（规则），第二条是用户的问题；
+    # 这些消息（加上后面每一轮写回的 tool 结果）就是模型看到的全部工作记忆
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": question},
+    ]
 
     # f"..." 是 f-string：花括号里可以直接放变量。\n 是换行
     print(f"👤 用户提问：{question}\n")

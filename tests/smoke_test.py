@@ -25,6 +25,7 @@ from openai.types.chat.chat_completion_message_tool_call import (  # noqa: E402
 )
 
 from agent.agent import run_agent  # noqa: E402
+from agent.tools import execute_tool  # noqa: E402
 from agent.usage import USAGE_LOG  # noqa: E402
 
 
@@ -90,10 +91,11 @@ def main() -> None:
     assert len(client.completions.calls) == 2, "应当调用模型 2 轮"
 
     msgs = client.completions.calls[1]["messages"]
-    assert msgs[0] == {"role": "user", "content": "测试问题"}
-    assert isinstance(msgs[1], dict), "assistant 消息必须是可序列化的 dict"
-    assert msgs[1]["role"] == "assistant"
-    assert len(msgs[1]["tool_calls"]) == 2, "assistant 消息应保留全部 tool_calls"
+    assert msgs[0]["role"] == "system", "第一条必须是 system prompt"
+    assert msgs[1] == {"role": "user", "content": "测试问题"}
+    assert isinstance(msgs[2], dict), "assistant 消息必须是可序列化的 dict"
+    assert msgs[2]["role"] == "assistant"
+    assert len(msgs[2]["tool_calls"]) == 2, "assistant 消息应保留全部 tool_calls"
 
     tool_msgs = [m for m in msgs if m["role"] == "tool"]
     assert len(tool_msgs) == 2, "每个 tool_call 都必须有对应的 tool 消息"
@@ -105,7 +107,12 @@ def main() -> None:
         lines = [line for line in f if line.strip()]
     assert len(lines) == 2, "usage.log 应有 2 条记录"
 
-    print("\n[smoke_test] PASS：多工具调用 / 历史回填 / 用量记录 全部正常")
+    # 工具分发的错误分类：未知工具直接拒绝，参数不合法才回给模型自我修正
+    assert "不存在" in execute_tool("no_such_tool", "{}")
+    assert execute_tool("search_web", "这不是 JSON").startswith("参数错误")
+    assert execute_tool("search_web", '{"query": 123}').startswith("参数错误")
+
+    print("\n[smoke_test] PASS：多工具调用 / 历史回填 / 用量记录 / 错误分类 全部正常")
 
 
 if __name__ == "__main__":

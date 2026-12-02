@@ -38,7 +38,19 @@ API_KEY = os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("OPENAI_API_KEY")
 BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
 MODEL = os.environ.get("OPENAI_MODEL", "deepseek-chat")
 
+
 # ---- Agent 行为 ----
+# system prompt：定义角色、工具使用边界、失败后的处理方式。
+# 想调行为优先改这里，不要改主循环逻辑。
+DEFAULT_SYSTEM_PROMPT = (
+    "你是一个谨慎、简洁的技术助手。\n"
+    "- 需要外部信息时优先调用工具，不要凭记忆编造。\n"
+    "- 工具返回『参数错误』时，按提示修正参数后重试，同一工具最多重试两次。\n"
+    "- 工具返回『内部故障』时，不要重复调用，直接告知用户该能力暂不可用。\n"
+    "- 用中文回答，不复述内部实现细节。"
+)
+SYSTEM_PROMPT = os.environ.get("SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
+
 # 单次运行最多允许的模型调用轮数，防止模型反复要工具导致死循环烧钱
 MAX_STEPS = int(os.environ.get("MAX_STEPS", "8") or 8)
 

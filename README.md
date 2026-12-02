@@ -1,4 +1,4 @@
-# demo1 — 从零实现的 Function Calling Agent
+# Agent1 — 从零实现的 Function Calling Agent
 
 用 `openai` SDK + DeepSeek，**不用任何 Agent 框架**，手写完整的 Agent 主循环：
 模型决定调用哪个工具 → 本地执行 → 结果回填 → 再次请求，直到模型给出最终答案。
@@ -10,7 +10,9 @@
 
 - **手写主循环**：`for` + `MAX_STEPS` 兜底，不做无限调用；一次返回多个 `tool_calls` 会全部执行、全部回填
 - **工具注册表**：新增工具只改 `tools.py` 一处，`agent.py` 一行不动，JSON Schema 由 Pydantic 自动生成
-- **参数校验 + 自我纠错**：模型给错参数不会崩，错误信息回传给模型，下一轮它自己改
+- **system prompt 约束**：角色、工具使用边界、失败处理都集中在 `config.py` 一处，不放主循环
+- **错误分类**：参数错误回传给模型让它自己改；工具内部 bug 只记日志、回固定文案，避免模型反复重试坏调用
+- **返回值兜底**：工具返回 dict/list 也能安全转成字符串，不会让 `tool` 消息变成非法类型
 - **token 计费**：每次调用落一行 JSONL 到 `usage.log`，可按天汇总、逐条与平台账单对账
 - **离线冒烟测试**：注入假 client，不联网、不花钱、秒级验证消息序列与用量记录
 
@@ -89,13 +91,13 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 ## 目录结构
 
 ```
-demo1/
+Agent1/
 ├── main.py                 # 入口：版本检查 + 调用 run_agent()
 ├── run.cmd                 # Windows 启动脚本（用项目 venv，绕开旧版 python）
 ├── requirements.txt        # 依赖与版本
 ├── agent/
 │   ├── __init__.py         # 包入口：统一 UTF-8 + 对外导出
-│   ├── config.py           # .env 读取、模型与价格、MAX_STEPS、创建 client
+│   ├── config.py           # .env 读取、system prompt、模型与价格、MAX_STEPS、创建 client
 │   ├── tools.py            # 参数模型 + 实现 + 注册表 + 执行分发
 │   ├── usage.py            # token 提取、日志、汇总、费用估算
 │   └── agent.py            # 主循环（唯一一份实现）
@@ -115,27 +117,24 @@ demo1/
 |---|---|---|
 | 不用 LangChain | 循环只有 30 行，框架会把它藏起来；面试要能讲清协议 | 记忆、检索、多 Agent 都得自己写 |
 | 自己写 `load_dotenv` | 少一个依赖，且能控制"已存在的环境变量优先" | 不支持 `export`、行内注释等语法 |
-| 工具错误返回文本而不是抛异常 | 让模型看到错误并自我修正，这是 Agent 的纠错回路 | 真实 bug 会被误判为参数错误（见已知限制） |
+| 工具错误返回文本而不是抛异常 | 让模型看到错误并自我修正，这是 Agent 的纠错回路 | 必须区分"参数错"和"内部故障"，否则模型会重试坏调用 |
+| system prompt 放在 config.py | 行为可调、可被环境变量覆盖，主循环保持干净 | prompt 变长会持续消耗 prompt token |
 | 只用 `print`，不引日志库 | 当前是本地脚本，输出即给人看 | 没有级别、没有 trace_id，无法上服务 |
 | `client` 作为参数注入 | 测试可用假 client，零成本离线跑 | 略微增加调用方负担 |
 
 ## 已知限制
 
 - **工具是模拟实现**：`search_web` 返回写死文本，没有真实外部调用，因此没有验证过超时、限流、非 200、鉴权过期
-- **没有 system prompt**：`messages` 只从 user 开始，无法约束角色与工具使用边界
-- **没有超时与重试策略**：`OpenAI()` 未显式设置 `timeout` / `max_retries`
-- **异常分类过粗**：`execute_tool` 用 `except Exception` 兜住一切，工具内部 bug 会被包装成"参数错误"
+- **没有超时与重试策略**：`OpenAI()` 未显式设置 `timeout` / `max_retries`，网络卡住时按 SDK 默认值等待
 - **单轮对话**：每次运行独立，无会话持久化、无历史裁剪
-- **测试覆盖窄**：只测 happy path，未覆盖跑满 `MAX_STEPS`、工具报错、401
+- **测试覆盖窄**：只测 happy path 与工具错误分类，未覆盖跑满 `MAX_STEPS`、401、工具内部异常
 
 ## Roadmap
 
 1. 真实工具（HTTP 搜索）+ 超时/重试/非 200 处理
-2. 错误分类：`ValidationError` 回给模型，内部异常记录后再回一段通用文案
-3. system prompt + 工具使用约束
-4. eval 脚本：固定用例集 + 工具选择准确率，作为改 prompt 的回归基线
-5. 历史裁剪（token 预算）、多轮会话与记忆
-6. FastAPI + SSE 流式输出；工具接入 MCP
+2. eval 脚本：固定用例集 + 工具选择准确率，作为改 prompt 的回归基线
+3. 历史裁剪（token 预算）、多轮会话与记忆
+4. FastAPI + SSE 流式输出；工具接入 MCP
 
 ## 相关文档
 

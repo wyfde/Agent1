@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from openai import APIError, AuthenticationError
 
-from .config import MAX_STEPS, MODEL, create_client
+from .config import MAX_STEPS, MODEL, SYSTEM_PROMPT, create_client
 from .tools import TOOLS, execute_tool
 from .usage import UsageTracker
 
@@ -19,7 +19,10 @@ def run_agent(question: str, client=None) -> None:
     """
     client = client or create_client()
     tracker = UsageTracker()
-    messages = [{"role": "user", "content": question}]
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": question},
+    ]
 
     print(f"👤 用户提问：{question}\n")
 
