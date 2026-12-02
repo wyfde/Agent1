@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent1 · AI Agent 资讯</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --text: #17181c;
+      --muted: #5f6470;
+      --border: #e3e6ea;
+      --brand: #0f9d58;
+      --brand-soft: #e8f6ee;
+      --danger: #c0392b;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 40px 20px 80px;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.65 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: .2px; }
+    .sub { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+    form {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px;
+    }
+    input[type="text"] {
+      flex: 1 1 240px; min-width: 0;
+      padding: 10px 12px; font-size: 15px;
+      border: 1px solid var(--border); border-radius: 8px;
+      outline: none; background: #fff; color: var(--text);
+    }
+    input[type="text"]:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+    select {
+      padding: 10px 8px; font-size: 14px;
+      border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text);
+    }
+    button {
+      padding: 10px 20px; font-size: 15px; font-weight: 500;
+      color: #fff; background: var(--brand); border: 0; border-radius: 8px; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: default; }
+    .status { margin: 16px 2px; font-size: 14px; color: var(--muted); min-height: 22px; }
+    .status.error { color: var(--danger); }
+    .status.warn { color: #a06a00; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px 18px; margin-bottom: 12px;
+    }
+    .card .summary {
+      font-size: 15px; font-weight: 500; margin: 0 0 8px;
+      padding-left: 10px; border-left: 3px solid var(--brand);
+    }
+    .card .summary.empty { border-left-color: var(--border); color: var(--muted); font-weight: 400; }
+    .card .title { margin: 0 0 8px; font-size: 14px; }
+    .card .title a { color: var(--text); text-decoration: none; }
+    .card .title a:hover { text-decoration: underline; }
+    .card .meta { color: var(--muted); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; }
+    .empty {
+      text-align: center; color: var(--muted); padding: 48px 20px;
+      background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+    }
+    footer { margin-top: 32px; color: var(--muted); font-size: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>AI Agent 技术资讯</h1>
+    <p class="sub">数据来自 Hacker News，摘要由 DeepSeek 生成。输入关键词开始。</p>
+
+    <form id="form">
+      <input id="query" type="text" value="AI agent" placeholder="关键词，例如 LLM tool use" maxlength="100" autocomplete="off">
+      <select id="days">
+        <option value="1">最近 1 天</option>
+        <option value="3" selected>最近 3 天</option>
+        <option value="7">最近 7 天</option>
+        <option value="30">最近 30 天</option>
+      </select>
+      <select id="limit">
+        <option value="3">3 条</option>
+        <option value="5" selected>5 条</option>
+        <option value="8">8 条</option>
+        <option value="10">10 条</option>
+      </select>
+      <button id="submit" type="submit">搜索</button>
+    </form>
+
+    <div id="status" class="status"></div>
+    <div id="results"></div>
+    <footer>Agent1 · 最小可运行的 Function Calling Agent 示例</footer>
+  </div>
+
+  <script>
+    const form = document.getElementById('form');
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    const submitBtn = document.getElementById('submit');
+
+    function setStatus(text, kind) {
+      statusEl.textContent = text || '';
+      statusEl.className = 'status' + (kind ? ' ' + kind : '');
+    }
+
+    function render(items) {
+      resultsEl.replaceChildren();
+      items.forEach((item, index) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        const summary = document.createElement('p');
+        summary.className = 'summary' + (item.summary ? '' : ' empty');
+        summary.textContent = item.summary || '（本条未生成摘要）';
+        card.appendChild(summary);
+
+        const title = document.createElement('p');
+        title.className = 'title';
+        const link = document.createElement('a');
+        link.href = item.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = item.title;
+        title.appendChild(link);
+        card.appendChild(title);
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        ['热度 ' + item.points, '评论 ' + item.comments, item.date].forEach(text => {
+          const span = document.createElement('span');
+          span.textContent = text;
+          meta.appendChild(span);
+        });
+        card.appendChild(meta);
+
+        resultsEl.appendChild(card);
+      });
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const payload = {
+        query: document.getElementById('query').value.trim() || 'AI agent',
+        days: Number(document.getElementById('days').value),
+        limit: Number(document.getElementById('limit').value),
+      };
+
+      submitBtn.disabled = true;
+      setStatus('正在抓取资讯并生成摘要…');
+      resultsEl.replaceChildren();
+
+      try {
+        const response = await fetch('/api/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json();
+
+        if (data.error) {
+          setStatus(data.error, 'error');
+          return;
+        }
+        render(data.items || []);
+        if (!data.items || data.items.length === 0) {
+          setStatus(data.warning || '没有找到结果。');
+        } else {
+          setStatus('共 ' + data.items.length + ' 条（' + payload.query + '）', data.warning ? 'warn' : '');
+          if (data.warning) setStatus(data.warning, 'warn');
+        }
+      } catch (err) {
+        setStatus('请求失败：' + err.message, 'error');
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

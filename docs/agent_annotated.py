@@ -96,7 +96,7 @@ def run_agent(question: str, client=None) -> None:
             # 模型一次可能返回多个 tool_calls，必须逐个执行、逐个回填，
             # 否则 API 会报 400：insufficient tool messages following tool_calls message
             for tool_call in message.tool_calls:
-                # 工具名，例如 "search_web"
+                # 工具名，例如 "search_ai_news"
                 name = tool_call.function.name
                 # 参数是一段 JSON 字符串，例如 '{"query": "天气"}'，注意还是字符串，没有解析
                 arguments = tool_call.function.arguments

@@ -10,6 +10,8 @@
 
 - **手写主循环**：`for` + `MAX_STEPS` 兜底，不做无限调用；一次返回多个 `tool_calls` 会全部执行、全部回填
 - **工具注册表**：新增工具只改 `tools.py` 一处，`agent.py` 一行不动，JSON Schema 由 Pydantic 自动生成
+- **真实工具**：`search_ai_news` 查 Hacker News 最近几天的 AI Agent 资讯，内置 8 秒超时、1 次退避重试、非 200 处理
+- **Web 界面**：FastAPI + 原生 JS，输入关键词即可看到资讯卡片（AI 逐条中文摘要 + 原文链接）
 - **system prompt 约束**：角色、工具使用边界、失败处理都集中在 `config.py` 一处，不放主循环
 - **错误分类**：参数错误回传给模型让它自己改；工具内部 bug 只记日志、回固定文案，避免模型反复重试坏调用
 - **返回值兜底**：工具返回 dict/list 也能安全转成字符串，不会让 `tool` 消息变成非法类型
@@ -70,6 +72,18 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 .\venv\Scripts\python.exe usage_report.py --detail
 ```
 
+## 启动网页
+
+```powershell
+.\venv\Scripts\python.exe -m uvicorn web.app:app --reload --port 8000
+# 或者直接执行 run_web.cmd
+# 浏览器打开 http://127.0.0.1:8000
+```
+
+页面流程：输入关键词 → 后端抓 Hacker News → 调模型为每条生成一句中文摘要 → 渲染成卡片。
+
+降级策略：抓取失败返回 502；摘要失败只影响摘要（卡片照常显示，顶部给一条黄色提示），不会让整个页面挂掉。
+
 ## 一次运行的输出
 
 `tests/smoke_test.py` 的真实输出（用假 client，结果确定、可复现）：
@@ -77,13 +91,13 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 ```
 👤 用户提问：测试问题
    📊 第 1 次调用：输入 100（缓存命中 0） + 输出 10 = 110 tokens
-🤖 Agent 决定调用工具: search_web (id=call_a)
-   模型传过来的参数: {"query": "今天天气"}
-🤖 Agent 决定调用工具: search_web (id=call_b)
-   模型传过来的参数: {"query": "AI 学习"}
+🤖 Agent 决定调用工具: search_ai_news (id=call_a)
+   模型传过来的参数: {"query": "AI agent", "days": 3, "limit": 2}
+🤖 Agent 决定调用工具: search_ai_news (id=call_b)
+   模型传过来的参数: {"query": "LLM tool use", "days": 3, "limit": 2}
    📊 第 2 次调用：输入 200（缓存命中 0） + 输出 10 = 210 tokens
 ✨ Agent 最终回答：都查好了，适合学习！
-[smoke_test] PASS：多工具调用 / 历史回填 / 用量记录 全部正常
+[smoke_test] PASS：多工具调用 / 历史回填 / 用量记录 / 错误分类 全部正常
 ```
 
 注意第 1 轮的 `输入 100` 与第 2 轮的 `输入 200`：历史会随轮数增长，这也是"为什么必须做上下文裁剪"的直接证据。
@@ -94,13 +108,18 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 Agent1/
 ├── main.py                 # 入口：版本检查 + 调用 run_agent()
 ├── run.cmd                 # Windows 启动脚本（用项目 venv，绕开旧版 python）
+├── run_web.cmd             # 一键启动网页版（uvicorn，端口 8000）
 ├── requirements.txt        # 依赖与版本
 ├── agent/
 │   ├── __init__.py         # 包入口：统一 UTF-8 + 对外导出
 │   ├── config.py           # .env 读取、system prompt、模型与价格、MAX_STEPS、创建 client
-│   ├── tools.py            # 参数模型 + 实现 + 注册表 + 执行分发
+│   ├── tools.py            # 参数模型 + 实现 + 注册表 + 执行分发（含 HTTP 超时/重试）
 │   ├── usage.py            # token 提取、日志、汇总、费用估算
+│   ├── summarize.py        # 逐条中文摘要（JSON 输出，失败自动降级）
 │   └── agent.py            # 主循环（唯一一份实现）
+├── web/
+│   ├── app.py              # FastAPI：GET / 页面，POST /api/search
+│   └── index.html          # 原生 JS 单页，无构建步骤
 ├── usage_report.py         # 用量报表：按天汇总 + 逐条明细
 ├── tests/smoke_test.py     # 离线冒烟测试
 └── docs/
@@ -119,22 +138,25 @@ Agent1/
 | 自己写 `load_dotenv` | 少一个依赖，且能控制"已存在的环境变量优先" | 不支持 `export`、行内注释等语法 |
 | 工具错误返回文本而不是抛异常 | 让模型看到错误并自我修正，这是 Agent 的纠错回路 | 必须区分"参数错"和"内部故障"，否则模型会重试坏调用 |
 | system prompt 放在 config.py | 行为可调、可被环境变量覆盖，主循环保持干净 | prompt 变长会持续消耗 prompt token |
+| HTTP 用 stdlib `urllib` 而不是 requests | 零新增依赖，clone 下来就能跑 | 重试、连接复用、超时细节要自己写 |
 | 只用 `print`，不引日志库 | 当前是本地脚本，输出即给人看 | 没有级别、没有 trace_id，无法上服务 |
 | `client` 作为参数注入 | 测试可用假 client，零成本离线跑 | 略微增加调用方负担 |
 
 ## 已知限制
 
-- **工具是模拟实现**：`search_web` 返回写死文本，没有真实外部调用，因此没有验证过超时、限流、非 200、鉴权过期
-- **没有超时与重试策略**：`OpenAI()` 未显式设置 `timeout` / `max_retries`，网络卡住时按 SDK 默认值等待
+- **数据源单一**：只接 Hacker News（英文社区），未覆盖 arXiv、GitHub Trending、中文 RSS 等来源
+- **模型调用没有超时与重试**：`OpenAI()` 未显式设置 `timeout` / `max_retries`（工具侧已设 8 秒超时 + 1 次重试）
 - **单轮对话**：每次运行独立，无会话持久化、无历史裁剪
 - **测试覆盖窄**：只测 happy path 与工具错误分类，未覆盖跑满 `MAX_STEPS`、401、工具内部异常
+- **摘要只看标题**：没有抓取正文，长文可能被概括得比较粗
+- **没有流式输出**：摘要整体生成完才返回，5 条大约几秒
 
 ## Roadmap
 
-1. 真实工具（HTTP 搜索）+ 超时/重试/非 200 处理
+1. 模型调用加 `timeout` / `max_retries`；工具扩到 arXiv、GitHub Trending 等多源
 2. eval 脚本：固定用例集 + 工具选择准确率，作为改 prompt 的回归基线
 3. 历史裁剪（token 预算）、多轮会话与记忆
-4. FastAPI + SSE 流式输出；工具接入 MCP
+4. 摘要改 SSE 流式输出；加并发限流与部署；工具接入 MCP
 
 ## 相关文档
 

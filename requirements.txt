@@ -1,3 +1,5 @@
 # 直接依赖（版本与本地 venv 一致，保证可复现）
 openai==3.55.1
 pydantic==2.14.4
+fastapi==0.162.5
+uvicorn==0.54.0

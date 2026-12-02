@@ -9,22 +9,90 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import traceback
 from dataclasses import dataclass
 from typing import Any, Callable
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, Field, ValidationError
 
 
-# ---------- 工具 1：搜索 ----------
-class SearchInput(BaseModel):
-    query: str = Field(description="搜索关键词，必须填写")
+# ---------- 通用 HTTP：显式超时 + 有限重试 ----------
+HN_SEARCH_URL = "https://hn.algolia.com/api/v1/search_by_date"
+HTTP_TIMEOUT = 8.0   # 秒。不设超时的话，网络一卡会把整个 Agent 拖住
+HTTP_RETRIES = 2     # 总尝试次数（1 次 + 1 次重试）
 
 
-def search_web(query: str) -> str:
-    """假装在搜网页，返回一段写死的内容。"""
-    print(f"  [后台日志] 正在搜索：{query}...")
-    return f"关于'{query}'的搜索结果：今天天气很好，适合学习 AI。"
+def _http_get_json(url: str, timeout: float = HTTP_TIMEOUT) -> dict:
+    """GET 一个 JSON 接口。失败时抛 RuntimeError，由调用方决定怎么回给模型。
+
+    测试里会把这个函数替换掉，所以真实网络调用只发生在线上运行。
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, HTTP_RETRIES + 1):
+        try:
+            request = Request(url, headers={"User-Agent": "Agent1-demo/1.0"})
+            with urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        # URLError 覆盖 DNS 失败、连接拒绝、HTTPError(4xx/5xx)；TimeoutError 是读超时
+        except (URLError, TimeoutError, json.JSONDecodeError) as e:
+            last_error = e
+            if attempt < HTTP_RETRIES:
+                time.sleep(0.5 * attempt)   # 简单退避后再试
+    raise RuntimeError(f"请求失败（已尝试 {HTTP_RETRIES} 次）：{last_error}")
+
+
+# ---------- 工具 1：AI Agent 技术资讯 ----------
+class NewsInput(BaseModel):
+    query: str = Field(default="AI agent", description="搜索关键词，例如 AI agent、LLM tool use")
+    days: int = Field(default=3, ge=1, le=30, description="只看最近几天的资讯")
+    limit: int = Field(default=5, ge=1, le=10, description="最多返回几条")
+
+
+def fetch_news(query: str, days: int, limit: int) -> list[dict]:
+    """从 Hacker News 取数据，返回结构化列表（Web 层直接拿它渲染卡片）。"""
+    params = urlencode({
+        "query": query,
+        "tags": "story",
+        "hitsPerPage": limit,
+        "numericFilters": f"created_at_i>{int(time.time()) - days * 86400}",
+    })
+    data = _http_get_json(f"{HN_SEARCH_URL}?{params}")
+
+    items: list[dict] = []
+    for hit in data.get("hits", []):
+        if not hit.get("title"):
+            continue
+        items.append({
+            "title": hit["title"],
+            "url": hit.get("url") or f"https://news.ycombinator.com/item?id={hit.get('objectID')}",
+            "points": hit.get("points") or 0,
+            "comments": hit.get("num_comments") or 0,
+            "date": (hit.get("created_at") or "")[:10],
+        })
+    return items
+
+
+def search_ai_news(query: str, days: int, limit: int) -> str:
+    """工具对模型暴露的形态：JSON 文本。
+
+    模型能直接读 JSON，Web 层也能 json.loads 后渲染成卡片 —— 一份数据两处用。
+    """
+    try:
+        items = fetch_news(query, days, limit)
+    except RuntimeError as e:
+        # 网络类失败是"预期内"的，转成一句人话，而不是抛异常变成工具内部故障
+        return json.dumps({"error": f"查询失败：{e}", "items": []}, ensure_ascii=False)
+
+    if not items:
+        return json.dumps(
+            {"error": f"最近 {days} 天没有找到与「{query}」相关的资讯，可以放宽天数或换关键词", "items": []},
+            ensure_ascii=False,
+        )
+    return json.dumps({"query": query, "days": days, "items": items}, ensure_ascii=False)
 
 
 @dataclass(frozen=True)
@@ -37,10 +105,13 @@ class ToolSpec:
 
 
 TOOL_REGISTRY: dict[str, ToolSpec] = {
-    "search_web": ToolSpec(
-        model=SearchInput,
-        func=search_web,
-        description="用于搜索最新网页信息的工具",
+    "search_ai_news": ToolSpec(
+        model=NewsInput,
+        func=search_ai_news,
+        description=(
+            "查询最近几天 Hacker News 上关于 AI Agent / LLM 的技术资讯与讨论，"
+            "返回标题、热度、评论数和链接。用户问最新动态时优先调用它。"
+        ),
     ),
 }
 
