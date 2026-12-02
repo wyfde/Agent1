@@ -1,0 +1,16 @@
+venv/
+.venv/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+.env
+usage.log
+.pytest_cache/
+*.egg-info/
+
+# 测试时生成的临时目录
+demo1_test_*/
+
+# 求职资料不进本仓库（应放在 D:\AI-AGENT\career）
+career/

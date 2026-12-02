@@ -1,0 +1,60 @@
+"""配置层：读取 .env / 环境变量，创建 API 客户端。
+
+所有“可变的东西”（密钥、地址、模型名、单价、轮数上限）都集中在这里，
+其他模块只 import 常量，不自己读环境变量。
+"""
+
+from __future__ import annotations
+
+import os
+
+from openai import OpenAI
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENV_FILE = os.path.join(BASE_DIR, ".env")
+
+
+def load_dotenv(filename: str = ENV_FILE) -> None:
+    """把 .env 里的 KEY=VALUE 灌进 os.environ（已存在的环境变量优先）。"""
+    try:
+        with open(filename, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and value:
+                    os.environ.setdefault(key, value)
+    except FileNotFoundError:
+        pass
+
+
+load_dotenv()
+
+# ---- 模型接入 ----
+API_KEY = os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.deepseek.com/v1")
+MODEL = os.environ.get("OPENAI_MODEL", "deepseek-chat")
+
+# ---- Agent 行为 ----
+# 单次运行最多允许的模型调用轮数，防止模型反复要工具导致死循环烧钱
+MAX_STEPS = int(os.environ.get("MAX_STEPS", "8") or 8)
+
+# ---- 费用估算（单位：元 / 百万 tokens；为 0 表示不估算）----
+PRICE_INPUT_PER_1M = float(os.environ.get("PRICE_INPUT_PER_1M", "0") or 0)
+PRICE_INPUT_CACHED_PER_1M = float(
+    os.environ.get("PRICE_INPUT_CACHED_PER_1M", str(PRICE_INPUT_PER_1M)) or 0
+)
+PRICE_OUTPUT_PER_1M = float(os.environ.get("PRICE_OUTPUT_PER_1M", "0") or 0)
+
+
+def create_client() -> OpenAI:
+    """创建 API 客户端；没配 Key 时给出人话提示，而不是抛一堆 traceback。"""
+    if not API_KEY or API_KEY.startswith("sk-..."):
+        raise SystemExit(
+            "未配置 API Key：请在 main.py 同目录新建 .env 文件，写入 "
+            "DEEPSEEK_API_KEY=sk-你的key；或先设置环境变量 DEEPSEEK_API_KEY。"
+        )
+    return OpenAI(api_key=API_KEY, base_url=BASE_URL)
