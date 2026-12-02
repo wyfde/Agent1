@@ -8,9 +8,7 @@
 from __future__ import annotations
 
 import json
-import sys
 import time
-import traceback
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.error import URLError
@@ -18,6 +16,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, Field, ValidationError
+
+from .logging_setup import get_logger
+
+logger = get_logger("tools")
 
 
 # ---------- 通用 HTTP：显式超时 + 有限重试 ----------
@@ -168,5 +170,5 @@ def execute_tool(name: str, arguments: str) -> str:
     try:
         return _to_text(spec.func(**validated.model_dump()))
     except Exception:
-        print(f"  [工具内部错误] {name}\n{traceback.format_exc()}", file=sys.stderr)
+        logger.error("工具内部错误：%s", name, exc_info=True)
         return TOOL_FAILED_TEXT

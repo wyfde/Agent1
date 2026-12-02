@@ -69,6 +69,7 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 
 # 5. 离线自测（不联网、不花钱）
 .\venv\Scripts\python.exe tests\smoke_test.py
+.\venv\Scripts\python.exe tests\web_test.py
 
 # 6. 看累计用量
 .\venv\Scripts\python.exe usage_report.py --detail
@@ -123,13 +124,15 @@ Agent1/
 │   ├── config.py           # .env 读取、system prompt、模型与价格、MAX_STEPS、创建 client
 │   ├── tools.py            # 参数模型 + 实现 + 注册表 + 执行分发（含 HTTP 超时/重试）
 │   ├── usage.py            # token 提取、日志、汇总、费用估算
+│   ├── logging_setup.py    # 日志分流：CLI 打控制台，Web 只写 agent.log
 │   ├── summarize.py        # 逐条中文摘要（JSON 输出，失败自动降级）
 │   └── agent.py            # 主循环（唯一一份实现）
 ├── web/
 │   ├── app.py              # FastAPI：GET / 页面，POST /api/search
 │   └── index.html          # 原生 JS 单页，无构建步骤
 ├── usage_report.py         # 用量报表：按天汇总 + 逐条明细
-├── tests/smoke_test.py     # 离线冒烟测试
+├── tests/smoke_test.py     # 离线冒烟测试：主循环 / 协议 / 错误分类
+├── tests/web_test.py       # Web 接口测试：正常 / 抓取失败 / 摘要降级 / 空结果
 └── docs/
     ├── 代码导读.md          # 结构、数据流、协议、面试题、练习计划
     ├── agent_annotated.py  # 学习副本：agent.py 的逐行大白话注释（不参与运行）
@@ -147,21 +150,22 @@ Agent1/
 | 工具错误返回文本而不是抛异常 | 让模型看到错误并自我修正，这是 Agent 的纠错回路 | 必须区分"参数错"和"内部故障"，否则模型会重试坏调用 |
 | system prompt 放在 config.py | 行为可调、可被环境变量覆盖，主循环保持干净 | prompt 变长会持续消耗 prompt token |
 | HTTP 用 stdlib `urllib` 而不是 requests | 零新增依赖，clone 下来就能跑 | 重试、连接复用、超时细节要自己写 |
-| 只用 `print`，不引日志库 | 当前是本地脚本，输出即给人看 | 没有级别、没有 trace_id，无法上服务 |
+| 日志用 `logging` 而不是 `print` | CLI 打控制台、Web 只写 `agent.log`，两边互不污染 | 多 ~40 行初始化，且必须在入口调用 `configure()` |
 | `client` 作为参数注入 | 测试可用假 client，零成本离线跑 | 略微增加调用方负担 |
 
 ## 已知限制
 
 - **数据源单一**：只接 Hacker News（英文社区），未覆盖 arXiv、GitHub Trending、中文 RSS 等来源
-- **模型调用没有超时与重试**：`OpenAI()` 未显式设置 `timeout` / `max_retries`（工具侧已设 8 秒超时 + 1 次重试）
 - **单轮对话**：每次运行独立，无会话持久化、无历史裁剪
-- **测试覆盖窄**：只测 happy path 与工具错误分类，未覆盖跑满 `MAX_STEPS`、401、工具内部异常
+- **测试是脚本而不是 pytest**：两个 `*_test.py` 用 `assert` 写成，还没接入 CI
+- **覆盖仍有缺口**：未覆盖跑满 `MAX_STEPS`、401、工具内部异常
 - **摘要只看标题**：没有抓取正文，长文可能被概括得比较粗
 - **没有流式输出**：摘要整体生成完才返回，5 条大约几秒
+- **无并发限制**：本机自用没问题，公网部署前需要加频率限制
 
 ## Roadmap
 
-1. 模型调用加 `timeout` / `max_retries`；工具扩到 arXiv、GitHub Trending 等多源
+1. 工具扩到 arXiv、GitHub Trending 等多源；加多轮会话
 2. eval 脚本：固定用例集 + 工具选择准确率，作为改 prompt 的回归基线
 3. 历史裁剪（token 预算）、多轮会话与记忆
 4. 摘要改 SSE 流式输出；加并发限流与部署；工具接入 MCP

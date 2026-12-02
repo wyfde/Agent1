@@ -168,11 +168,13 @@
           return;
         }
         render(data.items || []);
+        const count = '共 ' + (data.items || []).length + ' 条（' + payload.query + '）';
         if (!data.items || data.items.length === 0) {
           setStatus(data.warning || '没有找到结果。');
+        } else if (data.warning) {
+          setStatus(count + ' · ' + data.warning, 'warn');
         } else {
-          setStatus('共 ' + data.items.length + ' 条（' + payload.query + '）', data.warning ? 'warn' : '');
-          if (data.warning) setStatus(data.warning, 'warn');
+          setStatus(count);
         }
       } catch (err) {
         setStatus('请求失败：' + err.message, 'error');

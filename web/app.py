@@ -17,12 +17,18 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
+from agent.config import BASE_DIR, get_client
+from agent.logging_setup import configure
 from agent.summarize import summarize_items
 from agent.tools import fetch_news
 from agent.usage import UsageTracker
 
 WEB_DIR = os.path.dirname(os.path.abspath(__file__))
 INDEX_FILE = os.path.join(WEB_DIR, "index.html")
+AGENT_LOG = os.path.join(BASE_DIR, "agent.log")
+
+# Web 模式下日志只写文件：控制台留给 uvicorn 自己的访问日志
+configure(verbose=False, log_file=AGENT_LOG)
 
 app = FastAPI(title="Agent1 资讯", description="查最近的 AI Agent 技术资讯并生成中文摘要")
 
@@ -67,9 +73,8 @@ def search(req: SearchRequest):
     warnings: list[str] = []
     summaries: list[str] = [""] * len(items)
     try:
-        from agent.config import create_client
-
-        client = create_client()
+        # get_client() 是进程内单例：复用连接池，避免每个请求都重新握手
+        client = get_client()
         summaries = summarize_items(client, items, tracker=UsageTracker())
     except SystemExit as e:
         warnings.append(f"未生成摘要：{e}")

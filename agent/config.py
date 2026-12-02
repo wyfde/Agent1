@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 
 from openai import OpenAI
 
@@ -54,6 +55,9 @@ SYSTEM_PROMPT = os.environ.get("SYSTEM_PROMPT") or DEFAULT_SYSTEM_PROMPT
 # 单次运行最多允许的模型调用轮数，防止模型反复要工具导致死循环烧钱
 MAX_STEPS = int(os.environ.get("MAX_STEPS", "8") or 8)
 
+# 单次 API 请求超时（秒）：网络卡住时快速失败，而不是无限等
+REQUEST_TIMEOUT = float(os.environ.get("REQUEST_TIMEOUT", "30") or 30)
+
 # ---- 费用估算（单位：元 / 百万 tokens；为 0 表示不估算）----
 PRICE_INPUT_PER_1M = float(os.environ.get("PRICE_INPUT_PER_1M", "0") or 0)
 PRICE_INPUT_CACHED_PER_1M = float(
@@ -62,11 +66,28 @@ PRICE_INPUT_CACHED_PER_1M = float(
 PRICE_OUTPUT_PER_1M = float(os.environ.get("PRICE_OUTPUT_PER_1M", "0") or 0)
 
 
-def create_client() -> OpenAI:
+def create_client(timeout: float | None = None) -> OpenAI:
     """创建 API 客户端；没配 Key 时给出人话提示，而不是抛一堆 traceback。"""
     if not API_KEY or API_KEY.startswith("sk-..."):
         raise SystemExit(
             "未配置 API Key：请在 main.py 同目录新建 .env 文件，写入 "
             "DEEPSEEK_API_KEY=sk-你的key；或先设置环境变量 DEEPSEEK_API_KEY。"
         )
-    return OpenAI(api_key=API_KEY, base_url=BASE_URL)
+    return OpenAI(
+        api_key=API_KEY,
+        base_url=BASE_URL,
+        # 不设超时的话，网络卡住会一直等（SDK 默认 10 分钟），Web 端用户只能干瞪眼
+        timeout=timeout or REQUEST_TIMEOUT,
+        # 只让 SDK 重试 1 次，避免和业务层的重试叠加成"3×3 次"
+        max_retries=1,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_client() -> OpenAI:
+    """进程内复用同一个 client：连接池、TLS 会话都能复用。
+
+    Web 服务里每个请求都新建 client 会让并发场景反复握手，这是常见的性能坑。
+    测试或特殊场景仍可直接调用 create_client()。
+    """
+    return create_client()

@@ -15,9 +15,13 @@ if sys.version_info < (3, 9):
     )
 
 from agent.agent import run_agent  # noqa: E402  (必须在版本检查之后导入)
+from agent.logging_setup import configure  # noqa: E402
 
 
 if __name__ == "__main__":
+    # 命令行模式：日志打到控制台，保持原来的阅读体验
+    configure(verbose=True)
+
     # 有参数就用参数，没有就等用户输入 —— 不再写死问题
     question = " ".join(sys.argv[1:]).strip() or input("请输入你的问题：").strip()
     if not question:

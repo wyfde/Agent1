@@ -9,9 +9,12 @@ from dataclasses import dataclass, field
 
 from openai import APIError, AuthenticationError
 
-from .config import MAX_STEPS, MODEL, SYSTEM_PROMPT, create_client
+from .config import MAX_STEPS, MODEL, SYSTEM_PROMPT, get_client
+from .logging_setup import get_logger
 from .tools import TOOLS, execute_tool
 from .usage import UsageTracker
+
+logger = get_logger("agent")
 
 
 @dataclass
@@ -42,7 +45,7 @@ def run_agent(question: str, client=None) -> AgentRun:
 
     client 参数是为了可测试性：传假 client 就能离线跑单元测试。
     """
-    client = client or create_client()
+    client = client or get_client()
     tracker = UsageTracker()
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -50,7 +53,7 @@ def run_agent(question: str, client=None) -> AgentRun:
     ]
     run = AgentRun()
 
-    print(f"👤 用户提问：{question}\n")
+    logger.info("👤 用户提问：%s", question)
 
     try:
         for step in range(1, MAX_STEPS + 1):
@@ -61,14 +64,14 @@ def run_agent(question: str, client=None) -> AgentRun:
                 )
             except AuthenticationError:
                 run.error = "API Key 无效（401）"
-                print(
+                logger.error(
                     "❌ API Key 无效（401）：请检查 DEEPSEEK_API_KEY 是否正确，"
                     "以及 BASE_URL 是否和该 Key 匹配（DeepSeek/中转/官方地址不能混用）。"
                 )
                 return run
             except APIError as e:
                 run.error = f"调用模型失败：{e}"
-                print(f"❌ 调用模型失败：{e}")
+                logger.error("❌ 调用模型失败：%s", e)
                 return run
 
             tracker.record(response)
@@ -77,7 +80,7 @@ def run_agent(question: str, client=None) -> AgentRun:
             if not message.tool_calls:
                 # 没有工具调用 = 最终答案，结束循环
                 run.answer = message.content
-                print(f"\n✨ Agent 最终回答：\n{message.content}")
+                logger.info("✨ Agent 最终回答：\n%s", message.content)
                 break
 
             # 先把 assistant 的调用请求写进历史（协议要求：tool 消息必须紧跟它）
@@ -89,8 +92,8 @@ def run_agent(question: str, client=None) -> AgentRun:
                 name = tool_call.function.name
                 arguments = tool_call.function.arguments
 
-                print(f"🤖 Agent 决定调用工具: {name} (id={tool_call.id})")
-                print(f"   模型传过来的参数: {arguments}")
+                logger.info("🤖 Agent 决定调用工具: %s (id=%s)", name, tool_call.id)
+                logger.info("   模型传过来的参数: %s", arguments)
 
                 result = execute_tool(name, arguments)
                 run.tool_calls.append(
@@ -103,9 +106,11 @@ def run_agent(question: str, client=None) -> AgentRun:
                 })
         else:
             run.hit_limit = True
-            print(f"\n⚠️ 已达到最大轮数 {MAX_STEPS}（可设环境变量 MAX_STEPS 调整），强制结束")
+            logger.warning(
+                "⚠️ 已达到最大轮数 %s（可设环境变量 MAX_STEPS 调整），强制结束", MAX_STEPS
+            )
     finally:
-        # 正常结束、401、网络错误，都会走这里，保证用量一定被打印
+        # 正常结束、401、网络错误，都会走这里，保证用量一定被记录
         tracker.print_summary()
 
     return run

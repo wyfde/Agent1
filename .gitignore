@@ -14,5 +14,5 @@ tmp*/
 pip-*/
 demo1_test_*/
 
-# 求职资料不进本仓库（应放在 D:\AI-AGENT\career）
-career/
+# Web 运行日志
+agent.log

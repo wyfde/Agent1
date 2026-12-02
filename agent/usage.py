@@ -17,6 +17,9 @@ from .config import (
     PRICE_INPUT_PER_1M,
     PRICE_OUTPUT_PER_1M,
 )
+from .logging_setup import get_logger
+
+logger = get_logger("usage")
 
 # 默认写在项目根目录的 usage.log；测试时可用环境变量指到临时文件
 USAGE_LOG = os.environ.get("USAGE_LOG") or os.path.join(BASE_DIR, "usage.log")
@@ -102,35 +105,40 @@ class UsageTracker:
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except OSError as e:
-            print(f"   ⚠️ 写入日志失败：{e}")
+            logger.warning("⚠️ 写入日志失败：%s", e)
 
     @staticmethod
     def _echo(entry: dict) -> None:
-        print(
-            f"   📊 第 {entry['call']} 次调用：输入 {entry['prompt_tokens']:,}"
-            f"（缓存命中 {entry['cached_tokens']:,}）"
-            f" + 输出 {entry['completion_tokens']:,}"
-            f" = {entry['total_tokens']:,} tokens"
+        logger.info(
+            "   📊 第 %s 次调用：输入 %s（缓存命中 %s） + 输出 %s = %s tokens",
+            entry["call"],
+            f"{entry['prompt_tokens']:,}",
+            f"{entry['cached_tokens']:,}",
+            f"{entry['completion_tokens']:,}",
+            f"{entry['total_tokens']:,}",
         )
-        print(f"   🔗 请求 ID: {entry['request_id']}")
-        print(f"   🧠 实际服务模型: {entry['model_served']}")
+        logger.info("   🔗 请求 ID: %s", entry["request_id"])
+        logger.info("   🧠 实际服务模型: %s", entry["model_served"])
 
     def print_summary(self) -> None:
         if self.calls == 0:
             return
 
-        print("\n" + "─" * 46)
-        print("📊 本次运行 Token 用量")
-        print(f"   模型调用次数   : {self.calls} 次")
-        print(f"   输入 prompt    : {self.prompt:,} tokens（其中缓存命中 {self.cached:,}）")
-        print(f"   输出 completion: {self.completion:,} tokens")
-        print(f"   合计           : {self.total:,} tokens")
+        logger.info("%s", "\n" + "─" * 46)
+        logger.info("📊 本次运行 Token 用量")
+        logger.info("   模型调用次数   : %s 次", self.calls)
+        logger.info("   输入 prompt    : %s tokens（其中缓存命中 %s）",
+                    f"{self.prompt:,}", f"{self.cached:,}")
+        logger.info("   输出 completion: %s tokens", f"{self.completion:,}")
+        logger.info("   合计           : %s tokens", f"{self.total:,}")
 
         cost = estimate_cost(self.prompt, self.cached, self.completion)
         if cost is None:
-            print("   估算费用       : 未配置单价（在 .env 里设置 PRICE_INPUT_PER_1M / "
-                  "PRICE_OUTPUT_PER_1M 即可显示）")
+            logger.info(
+                "   估算费用       : 未配置单价（在 .env 里设置 PRICE_INPUT_PER_1M / "
+                "PRICE_OUTPUT_PER_1M 即可显示）"
+            )
         else:
-            print(f"   估算费用       : ≈ ¥{cost:.6f}（按 .env 中单价估算）")
-        print(f"   明细日志       : {self.log_path}（每次请求一行，可逐条对账）")
-        print("─" * 46)
+            logger.info("   估算费用       : ≈ ¥%.6f（按 .env 中单价估算）", cost)
+        logger.info("   明细日志       : %s（每次请求一行，可逐条对账）", self.log_path)
+        logger.info("%s", "─" * 46)
