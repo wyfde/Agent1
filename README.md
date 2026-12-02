@@ -6,6 +6,8 @@
 目的是把 Function Calling 的协议细节（`tool_calls` 配平、消息角色顺序、JSON Schema 生成）
 和工程约束（轮数上限、token 计费、离线可测）拆开写清楚，而不是调一个 `AgentExecutor` 就结束。
 
+日常使用时不需要读代码：启动网页，输入关键词就能看到带中文摘要的资讯卡片。
+
 ## 它能做什么
 
 - **手写主循环**：`for` + `MAX_STEPS` 兜底，不做无限调用；一次返回多个 `tool_calls` 会全部执行、全部回填
@@ -61,9 +63,9 @@ py -3.10 -m venv venv
 Copy-Item .env.example .env
 notepad .env          # 填 DEEPSEEK_API_KEY
 
-# 4. 跑一次
-.\venv\Scripts\python.exe main.py
-# 或双击 run.cmd
+# 4. 启动网页（日常入口）
+.\venv\Scripts\python.exe -m uvicorn web.app:app --reload --port 8000
+# 或双击 run_web.cmd，然后浏览器打开 http://127.0.0.1:8000
 
 # 5. 离线自测（不联网、不花钱）
 .\venv\Scripts\python.exe tests\smoke_test.py
@@ -72,17 +74,23 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 .\venv\Scripts\python.exe usage_report.py --detail
 ```
 
-## 启动网页
+## 页面说明
+
+流程：输入关键词 → 后端抓 Hacker News → 调模型为每条生成一句中文摘要 → 渲染成卡片。
+
+- 关键词、天数（1/3/7/30）、条数（3/5/8/10）都在页面上选，**不需要改任何代码**
+- 抓取失败返回 502；摘要失败只影响摘要（卡片照常显示，顶部一条黄色提示）
+- 每次搜索会真实调用一次模型生成摘要，费用可在 `usage.log` 里查到
+
+## 命令行用法（可选）
 
 ```powershell
-.\venv\Scripts\python.exe -m uvicorn web.app:app --reload --port 8000
-# 或者直接执行 run_web.cmd
-# 浏览器打开 http://127.0.0.1:8000
+# 不带参数：交互式输入问题
+.\venv\Scripts\python.exe main.py
+
+# 带参数：直接提问
+.\venv\Scripts\python.exe main.py "最近三天 AI agent 有什么技术资讯"
 ```
-
-页面流程：输入关键词 → 后端抓 Hacker News → 调模型为每条生成一句中文摘要 → 渲染成卡片。
-
-降级策略：抓取失败返回 502；摘要失败只影响摘要（卡片照常显示，顶部给一条黄色提示），不会让整个页面挂掉。
 
 ## 一次运行的输出
 
@@ -106,7 +114,7 @@ notepad .env          # 填 DEEPSEEK_API_KEY
 
 ```
 Agent1/
-├── main.py                 # 入口：版本检查 + 调用 run_agent()
+├── main.py                 # 命令行入口：问题来自参数或交互输入
 ├── run.cmd                 # Windows 启动脚本（用项目 venv，绕开旧版 python）
 ├── run_web.cmd             # 一键启动网页版（uvicorn，端口 8000）
 ├── requirements.txt        # 依赖与版本

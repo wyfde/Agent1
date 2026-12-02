@@ -1,13 +1,8 @@
-"""demo1 入口：配置好 .env 后运行。
+"""demo1 命令行入口。日常使用请走网页版：run_web.cmd → http://127.0.0.1:8000
 
-⚠️ 本项目需要 Python 3.9+。
-Windows 上如果 `python` 指向了旧版本（比如 Anaconda 3.6），会报
-`SyntaxError: future feature annotations is not defined`。
-推荐直接用项目自带的虚拟环境运行：
-
-    .\\venv\\Scripts\\python.exe main.py
-
-或者双击/执行 `run.cmd`。
+用法：
+    .\\venv\\Scripts\\python.exe main.py                     # 交互式输入问题
+    .\\venv\\Scripts\\python.exe main.py "最近三天 AI agent 有什么资讯"   # 直接带问题
 """
 
 import sys
@@ -23,4 +18,8 @@ from agent.agent import run_agent  # noqa: E402  (必须在版本检查之后导
 
 
 if __name__ == "__main__":
-    run_agent("帮我查一下今天适不适合学 AI")
+    # 有参数就用参数，没有就等用户输入 —— 不再写死问题
+    question = " ".join(sys.argv[1:]).strip() or input("请输入你的问题：").strip()
+    if not question:
+        raise SystemExit("没有输入问题，已退出。")
+    run_agent(question)
